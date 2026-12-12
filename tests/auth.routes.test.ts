@@ -9,6 +9,10 @@ import request from "supertest";
 import bcrypt from "bcryptjs";
 import { prismaMock } from "../__mocks__/@prisma/client";
 import { createApp } from "../src/app";
+import { sendPasswordResetEmail } from "../src/lib/email";
+
+jest.mock("../src/lib/email");
+const sendPasswordResetEmailMock = sendPasswordResetEmail as jest.Mock;
 
 const app = createApp();
 
@@ -256,6 +260,132 @@ describe("auth routes", () => {
         .send({ refreshToken: "unknown-token" });
 
       expect(res.status).toBe(204);
+    });
+  });
+
+  describe("POST /v1/auth/request-password-reset", () => {
+    beforeEach(() => {
+      sendPasswordResetEmailMock.mockResolvedValue(undefined);
+    });
+
+    it("issues a token and emails the reset link for an existing active account", async () => {
+      prismaMock.user.findUnique.mockResolvedValueOnce({
+        id: "user-1",
+        email: "athlete@example.com",
+        status: "active",
+      });
+      prismaMock.passwordResetToken.create.mockResolvedValueOnce({ id: "prt-1" });
+
+      const res = await request(app)
+        .post("/v1/auth/request-password-reset")
+        .send({ email: "Athlete@Example.com" });
+
+      expect(res.status).toBe(204);
+      expect(prismaMock.passwordResetToken.create).toHaveBeenCalledTimes(1);
+      expect(sendPasswordResetEmailMock).toHaveBeenCalledTimes(1);
+      const [to, resetUrl] = sendPasswordResetEmailMock.mock.calls[0];
+      expect(to).toBe("athlete@example.com");
+      expect(resetUrl).toContain("?token=");
+    });
+
+    it("returns the same 204 for an unknown email, with no token issued (anti-enumeration)", async () => {
+      prismaMock.user.findUnique.mockResolvedValueOnce(null);
+
+      const res = await request(app)
+        .post("/v1/auth/request-password-reset")
+        .send({ email: "nobody@example.com" });
+
+      expect(res.status).toBe(204);
+      expect(prismaMock.passwordResetToken.create).not.toHaveBeenCalled();
+      expect(sendPasswordResetEmailMock).not.toHaveBeenCalled();
+    });
+
+    it("returns the same 204 for a suspended account, with no token issued", async () => {
+      prismaMock.user.findUnique.mockResolvedValueOnce({
+        id: "user-1",
+        email: "suspended@example.com",
+        status: "suspended",
+      });
+
+      const res = await request(app)
+        .post("/v1/auth/request-password-reset")
+        .send({ email: "suspended@example.com" });
+
+      expect(res.status).toBe(204);
+      expect(prismaMock.passwordResetToken.create).not.toHaveBeenCalled();
+    });
+
+    it("still responds 204 even if sending the email itself fails", async () => {
+      prismaMock.user.findUnique.mockResolvedValueOnce({
+        id: "user-1",
+        email: "flaky-mail@example.com",
+        status: "active",
+      });
+      prismaMock.passwordResetToken.create.mockResolvedValueOnce({ id: "prt-1" });
+      sendPasswordResetEmailMock.mockRejectedValueOnce(new Error("SMTP timeout"));
+
+      const res = await request(app)
+        .post("/v1/auth/request-password-reset")
+        .send({ email: "flaky-mail@example.com" });
+
+      expect(res.status).toBe(204);
+    });
+
+    it("rejects a missing email with 400", async () => {
+      const res = await request(app).post("/v1/auth/request-password-reset").send({});
+      expect(res.status).toBe(400);
+    });
+  });
+
+  describe("POST /v1/auth/reset-password", () => {
+    it("sets the new password hash, marks the token used, and revokes every session", async () => {
+      prismaMock.passwordResetToken.updateMany.mockResolvedValueOnce({ count: 1 });
+      prismaMock.passwordResetToken.findUnique.mockResolvedValueOnce({
+        id: "prt-1",
+        userId: "user-1",
+        usedAt: new Date(),
+      });
+      prismaMock.user.update.mockResolvedValueOnce({ id: "user-1" });
+
+      const res = await request(app)
+        .post("/v1/auth/reset-password")
+        .send({ token: "a-valid-opaque-token", newPassword: "brand-new-password-123" });
+
+      expect(res.status).toBe(204);
+
+      const updateArgs = prismaMock.user.update.mock.calls[0][0];
+      expect(updateArgs.where).toEqual({ id: "user-1" });
+      expect(updateArgs.data.passwordHash).not.toBe("brand-new-password-123"); // never store plaintext
+
+      expect(prismaMock.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId: "user-1", revokedAt: null },
+        data: { revokedAt: expect.any(Date) },
+      });
+    });
+
+    it("rejects an invalid, expired, or already-used token with 401 (indistinguishable from each other)", async () => {
+      prismaMock.passwordResetToken.updateMany.mockResolvedValueOnce({ count: 0 });
+
+      const res = await request(app)
+        .post("/v1/auth/reset-password")
+        .send({ token: "no-such-token", newPassword: "brand-new-password-123" });
+
+      expect(res.status).toBe(401);
+      expect(prismaMock.user.update).not.toHaveBeenCalled();
+    });
+
+    it("rejects a new password shorter than the minimum length", async () => {
+      const res = await request(app)
+        .post("/v1/auth/reset-password")
+        .send({ token: "a-valid-opaque-token", newPassword: "short" });
+
+      expect(res.status).toBe(400);
+      expect(prismaMock.passwordResetToken.updateMany).not.toHaveBeenCalled();
+    });
+
+    it("rejects a missing token or newPassword with 400", async () => {
+      const res = await request(app).post("/v1/auth/reset-password").send({ newPassword: "brand-new-password-123" });
+      expect(res.status).toBe(400);
     });
   });
 });

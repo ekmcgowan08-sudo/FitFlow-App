@@ -150,6 +150,13 @@ jobs:
       # own registrations exceed that default — not a flake, and not
       # something a retry fixes.
       REGISTER_RATE_LIMIT_MAX: "50"
+      # Lets e2e/password-reset.spec.ts retrieve a real, usable reset
+      # token without a real mailbox to check — see
+      # ENABLE_TEST_ONLY_ENDPOINTS's own comment in src/lib/env.ts for
+      # why this is the only way to do that at all (the plaintext token
+      # is never persisted anywhere, by design). Never set outside CI/
+      # local E2E runs.
+      ENABLE_TEST_ONLY_ENDPOINTS: "true"
 
     steps:
       - name: Check out repository

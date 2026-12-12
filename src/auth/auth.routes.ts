@@ -7,11 +7,15 @@ import { RoleCode } from "@prisma/client";
 import bcrypt from "bcryptjs";
 import { prisma } from "../lib/prisma-client";
 import { ValidationError, UnauthorizedError, ConflictError } from "../lib/errors";
-import { issueTokenPair, rotateRefreshToken, revokeRefreshToken } from "./token.service";
+import { issueTokenPair, rotateRefreshToken, revokeRefreshToken, revokeAllRefreshTokensForUser } from "./token.service";
+import { createPasswordResetToken, consumePasswordResetToken } from "./password-reset.service";
+import { sendPasswordResetEmail } from "../lib/email";
+import { PASSWORD_RESET_URL_BASE, ENABLE_TEST_ONLY_ENDPOINTS } from "../lib/env";
 import {
   loginRateLimiter,
   refreshRateLimiter,
   registerRateLimiter,
+  passwordResetRateLimiter,
 } from "../rbac/rate-limit.middleware";
 
 const router = Router();
@@ -163,6 +167,84 @@ router.post(
     }
   }
 );
+
+// POST /v1/auth/request-password-reset
+router.post(
+  "/auth/request-password-reset",
+  passwordResetRateLimiter,
+  async (req: Request, res: Response, next: NextFunction) => {
+    try {
+      const { email } = req.body as { email?: unknown };
+      if (!isNonEmptyString(email)) {
+        throw new ValidationError("email is required");
+      }
+
+      const normalizedEmail = email.trim().toLowerCase();
+      const user = await prisma.user.findUnique({
+        where: { email: normalizedEmail },
+        select: { id: true, email: true, status: true },
+      });
+
+      // Always the same response, whether or not this email has an
+      // account, and whether or not that account is active - the exact
+      // same enumeration-prevention reasoning as login's generic 401
+      // (see above). Unlike login, there's no password compare here to
+      // keep timing constant, but the DB lookup itself is the dominant
+      // cost either way, and it always runs.
+      let testOnlyToken: string | undefined;
+      if (user && user.status === "active") {
+        const token = await createPasswordResetToken(user.id);
+        const resetUrl = `${PASSWORD_RESET_URL_BASE}?token=${encodeURIComponent(token)}`;
+        // Best-effort: a slow or failing mail provider shouldn't turn
+        // into a 500 for the caller, who - by design - gets the same
+        // response either way and has no way to tell the difference
+        // anyway. The failure is still worth knowing about server-side.
+        await sendPasswordResetEmail(user.email, resetUrl).catch((err) => {
+          console.error("[auth] failed to send password reset email:", (err as Error).message);
+        });
+        if (ENABLE_TEST_ONLY_ENDPOINTS) testOnlyToken = token;
+      }
+
+      if (ENABLE_TEST_ONLY_ENDPOINTS) {
+        return res.status(200).json({ testOnlyToken: testOnlyToken ?? null });
+      }
+      return res.status(204).send();
+    } catch (err) {
+      return next(err);
+    }
+  }
+);
+
+// POST /v1/auth/reset-password
+router.post("/auth/reset-password", async (req: Request, res: Response, next: NextFunction) => {
+  try {
+    const { token, newPassword } = req.body as { token?: unknown; newPassword?: unknown };
+    if (!isNonEmptyString(token) || !isNonEmptyString(newPassword)) {
+      throw new ValidationError("token and newPassword are required");
+    }
+    if (newPassword.length < MIN_PASSWORD_LENGTH) {
+      throw new ValidationError(`newPassword must be at least ${MIN_PASSWORD_LENGTH} characters`);
+    }
+
+    // Throws UnauthorizedError for any invalid/expired/already-used
+    // token - see password-reset.service.ts for why that's
+    // deliberately as generic as a failed login.
+    const userId = await consumePasswordResetToken(token);
+
+    const passwordHash = await bcrypt.hash(newPassword, BCRYPT_COST_FACTOR);
+    await prisma.user.update({ where: { id: userId }, data: { passwordHash } });
+
+    // Every existing session - including one an attacker who had
+    // compromised the old password might be holding - stops working the
+    // moment the password changes, not just on its own next natural
+    // expiry.
+    await revokeAllRefreshTokensForUser(userId);
+
+    return res.status(204).send();
+  } catch (err) {
+    return next(err);
+  }
+});
 
 // POST /v1/auth/logout
 router.post("/auth/logout", async (req: Request, res: Response, next: NextFunction) => {

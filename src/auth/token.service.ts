@@ -31,11 +31,21 @@ export interface TokenPair {
   refreshTokenExpiresAt: Date;
 }
 
-export function hashRefreshToken(token: string): string {
+// Shared by any opaque, high-entropy token this API hands to a client
+// and must later recognize without storing it in reversible form -
+// refresh tokens here, and password-reset tokens in
+// auth/password-reset.service.ts. One pepper, one HMAC construction,
+// so both token kinds get the same "a DB leak alone never hands out a
+// usable token" property for free.
+export function hashOpaqueToken(token: string): string {
   return crypto.createHmac("sha256", REFRESH_TOKEN_PEPPER).update(token).digest("hex");
 }
 
-function generateOpaqueToken(): string {
+export function hashRefreshToken(token: string): string {
+  return hashOpaqueToken(token);
+}
+
+export function generateOpaqueToken(): string {
   return crypto.randomBytes(48).toString("base64url");
 }
 
@@ -168,6 +178,24 @@ export async function revokeRefreshToken(
 
   await prisma.refreshToken.update({
     where: { id: existing.id },
+    data: { revokedAt: new Date() },
+  });
+}
+
+/**
+ * revokeAllRefreshTokensForUser — same end state as
+ * revokeRefreshToken(token, { allSessions: true }), but keyed by userId
+ * directly rather than by a presented token. Used by
+ * /auth/reset-password: a password reset is the one case where the
+ * caller has no refresh token to present (that's the whole point of
+ * resetting), but still needs every existing session invalidated - an
+ * attacker holding a stolen session shouldn't be able to keep using it
+ * after the legitimate owner has reset their password specifically to
+ * shut that access down.
+ */
+export async function revokeAllRefreshTokensForUser(userId: string): Promise<void> {
+  await prisma.refreshToken.updateMany({
+    where: { userId, revokedAt: null },
     data: { revokedAt: new Date() },
   });
 }

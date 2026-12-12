@@ -1,5 +1,5 @@
 import { FormEvent, useState } from 'react';
-import { Navigate, useLocation } from 'react-router-dom';
+import { Link, Navigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../auth/AuthContext';
 import { ApiError } from '../api/client';
 import { Button, ErrorBanner, Field, Input, Label } from '../components/ui';
@@ -78,6 +78,12 @@ export function LoginPage() {
           <Button type="submit" disabled={isSubmitting} className="w-full">
             {isSubmitting ? 'Signing in…' : 'Sign in'}
           </Button>
+          <Link
+            to="/forgot-password"
+            className="mt-4 block text-center text-sm font-medium text-brand-600 hover:text-brand-700"
+          >
+            Forgot your password?
+          </Link>
         </form>
       </div>
     </div>

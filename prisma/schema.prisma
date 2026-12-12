@@ -143,14 +143,15 @@ model User {
   createdAt    DateTime @default(now()) @map("created_at")
   updatedAt    DateTime @updatedAt @map("updated_at")
 
-  roles         UserRole[]
-  refreshTokens RefreshToken[]
-  profile       UserProfile?
-  preferences   UserPreference?
-  healthProfile UserHealthProfile?
-  allergies     UserAllergy[]
-  medicalNotes  UserMedicalNote[]
-  coachProfile  CoachProfile?
+  roles               UserRole[]
+  refreshTokens       RefreshToken[]
+  passwordResetTokens PasswordResetToken[]
+  profile             UserProfile?
+  preferences         UserPreference?
+  healthProfile       UserHealthProfile?
+  allergies           UserAllergy[]
+  medicalNotes        UserMedicalNote[]
+  coachProfile        CoachProfile?
 
   // Coach <-> client relationship, from both sides.
   coachAssignments  CoachAssignment[] @relation("ClientToCoach")
@@ -207,6 +208,29 @@ model RefreshToken {
 
   @@index([userId])
   @@map("refresh_tokens")
+}
+
+/// Password-reset tokens — same security pattern as RefreshToken: an
+/// opaque, high-entropy random string handed to the user, only its HMAC
+/// stored here (see hashRefreshToken/hashPasswordResetToken, both keyed
+/// with REFRESH_TOKEN_PEPPER — a DB leak alone never hands out usable
+/// tokens of either kind). Single-use (`usedAt`) and short-lived
+/// (`expiresAt`, see PASSWORD_RESET_TOKEN_TTL_MINUTES in
+/// lib/token.config.ts) — much shorter than a refresh token's TTL, since
+/// this one only needs to survive one email round trip, not a login
+/// session.
+model PasswordResetToken {
+  id        String    @id @default(uuid())
+  userId    String    @map("user_id")
+  tokenHash String    @unique @map("token_hash")
+  expiresAt DateTime  @map("expires_at")
+  usedAt    DateTime? @map("used_at")
+  createdAt DateTime  @default(now()) @map("created_at")
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@map("password_reset_tokens")
 }
 
 /// Identity-adjacent profile fields (name, body stats, timezone). Kept
@@ -359,11 +383,11 @@ model Goal {
 /// package's `streak.upsert(...)` calls, not the old schema's
 /// `currentDays`/`longestDays`.
 model Streak {
-  id           String    @id @default(uuid())
-  userId       String    @map("user_id")
-  streakType   String    @map("streak_type")
-  currentCount Int       @default(0) @map("current_count")
-  bestCount    Int       @default(0) @map("best_count")
+  id               String    @id @default(uuid())
+  userId           String    @map("user_id")
+  streakType       String    @map("streak_type")
+  currentCount     Int       @default(0) @map("current_count")
+  bestCount        Int       @default(0) @map("best_count")
   // The calendar date (in the member's own timezone) of the last action
   // that advanced this streak — see MemberRepository.incrementStreak,
   // which compares this against "today" to decide whether to no-op

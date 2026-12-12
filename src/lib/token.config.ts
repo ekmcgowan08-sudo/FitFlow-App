@@ -30,3 +30,9 @@ export const REFRESH_TOKEN_TTL_DAYS = numberEnv(
 // window, keeping a full audit trail for exactly as long as the token
 // itself would have been usable.
 export const REFRESH_TOKEN_PRUNE_GRACE_DAYS = numberEnv(process.env.REFRESH_TOKEN_PRUNE_GRACE_DAYS, 7);
+
+// Deliberately much shorter than REFRESH_TOKEN_TTL_DAYS: a password-reset
+// token only needs to survive one email round trip, not a login session,
+// and a narrow window limits how long a reset link sitting in an inbox
+// (or an intercepted email) stays usable.
+export const PASSWORD_RESET_TOKEN_TTL_MINUTES = numberEnv(process.env.PASSWORD_RESET_TOKEN_TTL_MINUTES, 60);

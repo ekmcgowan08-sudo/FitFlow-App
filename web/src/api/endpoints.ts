@@ -36,6 +36,14 @@ export function whoAmI() {
   return apiFetch<{ id: string; email: string; roles: RoleCode[] }>('/v1/users/me');
 }
 
+export function requestPasswordReset(email: string) {
+  return apiFetch<void>('/v1/auth/request-password-reset', { method: 'POST', body: { email } });
+}
+
+export function resetPassword(token: string, newPassword: string) {
+  return apiFetch<void>('/v1/auth/reset-password', { method: 'POST', body: { token, newPassword } });
+}
+
 // --- Members (ADMIN) -----------------------------------------------------
 
 export function listMembers(page: number, pageSize: number) {

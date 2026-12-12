@@ -69,10 +69,20 @@ Login/logout, role-based navigation visibility, admin gym and exercise
 catalog CRUD, the full coach-request → client-accept relationship flow
 (spanning two separate logged-in sessions, which no single-component
 test can catch a mismatch in), a coach's public profile and specialty
-list, member profile/goal self-service, admin role grant/revoke, and
-the workout/nutrition log history views (seeded via direct API calls,
+list, member profile/goal self-service, admin role grant/revoke, the
+workout/nutrition log history views (seeded via direct API calls,
 since day-to-day log entry is a mobile-client flow — see
-`web/README.md`). Not covered: member detail page (shares the same
-profile/goal-rendering and role-pill patterns already exercised
-elsewhere) — add a spec for it if it starts shipping real bugs the
-pattern doesn't already catch.
+`web/README.md`), and the full forgot-password → reset-password → sign
+in with the new password flow (password-reset.spec.ts), including that
+a used token can't be redeemed twice. Not covered: member detail page
+(shares the same profile/goal-rendering and role-pill patterns already
+exercised elsewhere) — add a spec for it if it starts shipping real
+bugs the pattern doesn't already catch.
+
+password-reset.spec.ts needs `ENABLE_TEST_ONLY_ENDPOINTS=true` on the
+API it's running against (set in `.github/workflows/ci.yml`'s e2e job;
+see that var's own comment in `src/lib/env.ts` for why) — without it,
+`/auth/request-password-reset` only ever returns a bodyless 204 (the
+real, production-safe behavior), and this spec has no way to retrieve
+a usable token without a real mailbox to check. Every other spec in
+this suite works the same with or without that flag.

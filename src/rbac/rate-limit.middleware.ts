@@ -106,3 +106,26 @@ export const registerRateLimiter = rateLimit({
   keyGenerator: (req: Request) => `register:${ipKeyGenerator(req.ip ?? "")}`,
   handler: forwardAsAppError(60 * 60, "Too many registration attempts. Please try again later."),
 });
+
+/**
+ * passwordResetRateLimiter — guards /auth/request-password-reset.
+ * Keyed by IP + email like loginRateLimiter, for the same two-sided
+ * reason: caps how many reset emails one attacker can force into a
+ * single victim's inbox, and how many different accounts one IP can
+ * target. Deliberately tighter than login's 10/15min — a legitimate
+ * user essentially never needs more than one or two reset requests in
+ * a row.
+ *
+ * 5 attempts per hour per (ip, email) pair.
+ */
+export const passwordResetRateLimiter = rateLimit({
+  ...baseOptions,
+  store: buildStore("password-reset"),
+  windowMs: 60 * 60 * 1000,
+  limit: 5,
+  keyGenerator: (req: Request) => {
+    const email = typeof req.body?.email === "string" ? req.body.email.toLowerCase() : "";
+    return `password-reset:${ipKeyGenerator(req.ip ?? "")}:${email}`;
+  },
+  handler: forwardAsAppError(60 * 60, "Too many password reset requests. Please try again later."),
+});

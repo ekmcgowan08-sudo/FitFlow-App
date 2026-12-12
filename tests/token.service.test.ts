@@ -8,6 +8,7 @@ import {
   issueTokenPair,
   rotateRefreshToken,
   revokeRefreshToken,
+  revokeAllRefreshTokensForUser,
   hashRefreshToken,
 } from "../src/auth/token.service";
 
@@ -178,6 +179,22 @@ describe("token.service", () => {
       await expect(revokeRefreshToken("unknown-token")).resolves.toBeUndefined();
       expect(prismaMock.refreshToken.update).not.toHaveBeenCalled();
       expect(prismaMock.refreshToken.updateMany).not.toHaveBeenCalled();
+    });
+  });
+
+  describe("revokeAllRefreshTokensForUser", () => {
+    it("revokes every still-live session for the given user, keyed by userId directly", async () => {
+      // Unlike revokeRefreshToken(token, { allSessions: true }), there's
+      // no token to look up first here - this is the path
+      // /auth/reset-password uses, where the caller has no refresh token
+      // to present in the first place.
+      await revokeAllRefreshTokensForUser(userId);
+
+      expect(prismaMock.refreshToken.updateMany).toHaveBeenCalledWith({
+        where: { userId, revokedAt: null },
+        data: { revokedAt: expect.any(Date) },
+      });
+      expect(prismaMock.refreshToken.findUnique).not.toHaveBeenCalled();
     });
   });
 });

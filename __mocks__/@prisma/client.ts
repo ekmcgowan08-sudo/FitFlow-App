@@ -21,6 +21,7 @@ export interface PrismaMockClient {
     findUniqueOrThrow: jest.Mock;
     findMany: jest.Mock;
     create: jest.Mock;
+    update: jest.Mock;
     delete: jest.Mock;
     count: jest.Mock;
   };
@@ -35,6 +36,11 @@ export interface PrismaMockClient {
     create: jest.Mock;
     findUnique: jest.Mock;
     update: jest.Mock;
+    updateMany: jest.Mock;
+  };
+  passwordResetToken: {
+    create: jest.Mock;
+    findUnique: jest.Mock;
     updateMany: jest.Mock;
   };
   workoutSession: {
@@ -200,6 +206,7 @@ export const prismaMock: PrismaMockClient = {
     findUniqueOrThrow: jest.fn(),
     findMany: jest.fn(),
     create: jest.fn(),
+    update: jest.fn(),
     delete: jest.fn(),
     count: jest.fn(),
   },
@@ -214,6 +221,11 @@ export const prismaMock: PrismaMockClient = {
     create: jest.fn(),
     findUnique: jest.fn(),
     update: jest.fn(),
+    updateMany: jest.fn(),
+  },
+  passwordResetToken: {
+    create: jest.fn(),
+    findUnique: jest.fn(),
     updateMany: jest.fn(),
   },
   workoutSession: {
@@ -398,6 +410,11 @@ export function installPrismaMockDefaults(): void {
   // non-racing outcome so only tests that actually exercise the race need
   // to override it with `mockResolvedValueOnce({ count: 0 })`.
   prismaMock.refreshToken.updateMany.mockResolvedValue({ count: 1 });
+
+  // consumePasswordResetToken (password-reset.service.ts) destructures
+  // `{ count }` off this call's result the same way - same default, same
+  // reasoning.
+  prismaMock.passwordResetToken.updateMany.mockResolvedValue({ count: 1 });
 
   // WorkoutLogRepository.logCompletedSet computes the next setNumber from
   // this aggregate's `_max.setNumber` — default to "no sets logged yet"

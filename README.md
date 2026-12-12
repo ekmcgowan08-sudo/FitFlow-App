@@ -20,7 +20,9 @@ A TypeScript/Express/Prisma/PostgreSQL API lives at the repo root:
   repository pattern and Zod request validation.
 - `src/routes/` — the full HTTP surface (see `openapi/openapi.yaml`),
   covering essentially every model in the canonical schema:
-  - **Identity & auth**: register/login/refresh/logout, `GET /v1/users/me`
+  - **Identity & auth**: register/login/refresh/logout, forgot-password/
+    reset-password (`src/lib/email.ts`; see its own comment and the
+    Operations section below), `GET /v1/users/me`
     (the caller's own id/email/roles — roles are never in the JWT itself,
     see token.service.ts), member profile read/update, admin user
     deletion, and admin role grant/revoke (`POST`/`DELETE
@@ -142,6 +144,18 @@ it daily:
 or the equivalent scheduled/cron job resource in your orchestrator
 (a Kubernetes `CronJob`, an ECS scheduled task, etc.) pointed at the
 same image with the same `DATABASE_URL`.
+
+**Password-reset email**: set `SMTP_HOST`/`SMTP_PORT`/`SMTP_USER`/
+`SMTP_PASS`/`SMTP_FROM` (see `.env.example`) to actually send reset
+emails through a real SMTP provider (Gmail App Password, SendGrid,
+Mailgun, Postmark, AWS SES's SMTP interface, a self-hosted relay — any
+of them work, since this is plain SMTP, not a vendor SDK) — also set
+`PASSWORD_RESET_URL_BASE` to your deployed dashboard's own origin, not
+the `localhost:5173` default. Leave `SMTP_HOST` unset and the feature
+still works end to end; the reset link is just logged to the server's
+own console instead of emailed, which is enough for local dev and is
+exactly what CI's E2E suite relies on (see `ENABLE_TEST_ONLY_ENDPOINTS`
+in `.env.example` — never set that one outside CI/local test runs).
 
 ## Web Dashboard
 
